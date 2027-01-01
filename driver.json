@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "format": "tunhub-protocol-driver",
+  "id": "shadowsocks-2022",
+  "version": "1.1.0",
+  "name": {
+    "en": "Shadowsocks 2022",
+    "ru": "Shadowsocks 2022"
+  },
+  "description": {
+    "en": "AEAD 2022 with optional UDP over TCP. TunHub links use ss2022. Enter 16-byte AES-128 keys manually.",
+    "ru": "AEAD 2022 с поддержкой UDP поверх TCP. Ссылки TunHub используют ss2022. Ключ AES-128 на 16 байт вводится вручную."
+  },
+  "proxyNamePrefix": "Shadowsocks2022",
+  "mihomoType": "ss",
+  "typeLabel": "Shadowsocks-2022",
+  "supportedCores": [
+    "concord"
+  ],
+  "udpOnly": false,
+  "serverFields": [
+    {
+      "key": "endpoint",
+      "type": "string",
+      "required": true,
+      "secret": false,
+      "label": {
+        "en": "Host",
+        "ru": "Адрес сервера"
+      }
+    },
+    {
+      "key": "externalPort",
+      "type": "int",
+      "required": true,
+      "secret": false,
+      "label": {
+        "en": "Port",
+        "ru": "Порт"
+      },
+      "min": 1,
+      "max": 65535,
+      "defaultValue": 8388
+    },
+    {
+      "key": "cipher",
+      "type": "enum",
+      "required": true,
+      "secret": false,
+      "label": {
+        "en": "Cipher",
+        "ru": "Шифр"
+      },
+      "options": [
+        "2022-blake3-aes-128-gcm",
+        "2022-blake3-aes-256-gcm",
+        "2022-blake3-chacha20-poly1305",
+        "2022-blake3-chacha8-poly1305"
+      ],
+      "defaultValue": "2022-blake3-aes-256-gcm"
+    },
+    {
+      "key": "udp",
+      "type": "bool",
+      "required": false,
+      "secret": false,
+      "label": {
+        "en": "UDP relay",
+        "ru": "Передача UDP"
+      },
+      "defaultValue": true
+    },
+    {
+      "key": "udp-over-tcp",
+      "type": "bool",
+      "required": false,
+      "secret": false,
+      "label": {
+        "en": "UDP over TCP",
+        "ru": "UDP поверх TCP"
+      },
+      "defaultValue": false
+    }
+  ],
+  "accessFields": [
+    {
+      "key": "password",
+      "type": "string",
+      "required": true,
+      "secret": true,
+      "label": {
+        "en": "Base64 PSK · Generate makes 32 bytes (enter AES-128 manually)",
+        "ru": "PSK в Base64 · генератор на 32 байта (AES-128 вручную)"
+      },
+      "pattern": "^[A-Za-z0-9/\\x2b=:]+$"
+    }
+  ],
+  "proxyTemplate": {
+    "type": "ss",
+    "server": "{{endpoint}}",
+    "port": "{{externalPort}}",
+    "cipher": "{{cipher}}",
+    "password": "{{password}}",
+    "udp": "{{udp}}",
+    "udp-over-tcp": "{{udp-over-tcp}}"
+  },
+  "wasm": {
+    "abiVersion": 1,
+    "hooks": [
+      "transform_fields",
+      "parse_uri",
+      "build_uri",
+      "keygen"
+    ]
+  },
+  "shareLinkTemplate": "ss2022://{{password}}@{{hostPort}}?cipher={{cipher}}&udp={{udp}}&udp-over-tcp={{udp-over-tcp}}#{{name}}"
+}

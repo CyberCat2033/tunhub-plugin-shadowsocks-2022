@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      sequence:
+        description: Monotonic releaseSeq integer
+        required: false
+        default: '1'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang and lld
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+
+      - name: Compile hooks.wasm
+        run: |
+          clang --target=wasm32 -Oz -nostdlib -ffreestanding -Wall -Wextra -Werror \
+            -Wl,--no-entry,--strip-all,--export=tunhub_abi_version,--export=tunhub_alloc,--export=tunhub_call,--export-memory,--max-memory=1048576 \
+            hooks.c -o hooks.wasm
+
+      - name: Package release
+        env:
+          SIGNING_KEY: ${{ secrets.TUNHUB_PLUGIN_SIGNING_KEY }}
+          SIGNING_KEY_ID: ${{ vars.TUNHUB_PLUGIN_SIGNING_KEY_ID || 'cybercat-studio-v1' }}
+        run: |
+          set -euo pipefail
+          VER="$(python3 -c "import json; print(json.load(open('driver.json'))['version'])")"
+          TITLE="$(python3 -c "import json; print(json.load(open('driver.json'))['name']['en'])")"
+          TAG="${GITHUB_REF_NAME}"
+          if [[ "$TAG" != v* ]]; then TAG="v${VER}"; fi
+          SEQ="${{ inputs.sequence || '1' }}"
+          URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}"
+          if [[ -n "${SIGNING_KEY}" ]]; then
+            KEY_FILE="$(mktemp)"
+            trap 'rm -f "${KEY_FILE}"' EXIT
+            chmod 600 "${KEY_FILE}"
+            printf '%s\n' "${SIGNING_KEY}" > "${KEY_FILE}"
+            python3 scripts/package-release.py --out dist --url "$URL" --sequence "$SEQ" --key "$KEY_FILE" --key-id "$SIGNING_KEY_ID"
+          else
+            python3 scripts/package-release.py --out dist --url "$URL" --sequence "$SEQ" --unsigned
+          fi
+          {
+            echo "TAG=${TAG}"
+            echo "TITLE=${TITLE}"
+          } >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNING_KEY: ${{ secrets.TUNHUB_PLUGIN_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if [[ -n "${SIGNING_KEY}" ]]; then
+              gh release upload "$TAG" dist/driver.json dist/hooks.wasm dist/bundle.json dist/SHA256SUMS --clobber
+            else
+              echo "Release ${TAG} already exists and TUNHUB_PLUGIN_SIGNING_KEY is unset; keeping existing assets."
+            fi
+          else
+            gh release create "$TAG" dist/driver.json dist/hooks.wasm dist/bundle.json dist/SHA256SUMS \
+              --title "${TITLE} ${TAG}" \
+              --notes "Release ${TAG} for TunHub protocol pack."
+          fi
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/pages
+
+  deploy:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

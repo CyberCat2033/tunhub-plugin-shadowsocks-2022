@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install clang and lld
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld
+
+      - name: Compile hooks.wasm
+        run: |
+          clang --target=wasm32 -Oz -nostdlib -ffreestanding -Wall -Wextra -Werror \
+            -Wl,--no-entry,--strip-all,--export=tunhub_abi_version,--export=tunhub_alloc,--export=tunhub_call,--export-memory,--max-memory=1048576 \
+            hooks.c -o hooks.wasm
+
+      - name: Validate unsigned package and Pages output
+        run: |
+          set -euo pipefail
+          VER="$(python3 -c "import json; print(json.load(open('driver.json'))['version'])")"
+          OUT="$(mktemp -d)"
+          trap 'rm -rf "$OUT"' EXIT
+          python3 scripts/package-release.py \
+            --out "$OUT" \
+            --url "https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VER}" \
+            --sequence 1 \
+            --unsigned
+          python3 -c "import json, sys; d=json.load(open(sys.argv[1])); assert d['format']=='tunhub-plugin-bundle' and d['schemaVersion']==2" "$OUT/bundle.json"
+          python3 -c "import json, sys; d=json.load(open(sys.argv[1])); assert d['pluginKind']=='protocol_pack' and d['id']" "$OUT/pages/index.json"
